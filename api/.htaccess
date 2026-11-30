@@ -1,0 +1,15 @@
+# Manda toda requisição da pasta api/ para o index.php (roteador).
+# Precisa do mod_rewrite ativo e AllowOverride All no Apache (padrão no XAMPP).
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Arquivos e pastas que existem de verdade são servidos direto
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+
+    RewriteRule ^ index.php [QSA,L]
+</IfModule>
+
+# Não listar o conteúdo da pasta
+Options -Indexes

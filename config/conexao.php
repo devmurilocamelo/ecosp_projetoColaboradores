@@ -2,7 +2,7 @@
 $host    = 'localhost';
 $usuario = 'root';
 $senha   = '';
-$banco   = 'eco_sp';
+$banco   = 'ecosp_db'; // mesmo nome criado por database/schema_inicial.sql
 
 try {
     $conn = new PDO(
@@ -16,5 +16,10 @@ try {
         ]
     );
 } catch (PDOException $e) {
-    die('Não foi possível conectar ao banco: ' . $e->getMessage());
+    // O detalhe do erro vai só para o log; o cliente recebe JSON genérico.
+    error_log('[EcoSP API] Falha na conexão: ' . $e->getMessage());
+    http_response_code(500);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['error' => 'Não foi possível conectar ao banco de dados.'], JSON_UNESCAPED_UNICODE);
+    exit;
 }
