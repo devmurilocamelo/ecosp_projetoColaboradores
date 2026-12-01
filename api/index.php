@@ -2,106 +2,84 @@
 
 declare(strict_types=1);
 
-/**
- * EcoSP Core API — ponto de entrada único (front controller).
- *
- * O .htaccess desta pasta manda toda requisição para cá.
- * Aqui: headers comuns, tratamento de erros, conexão, rotas.
- *
- * URL base na prova: http://IP_DO_SERVIDOR/XXX_modulo_c/api/
- */
-
 use App\Controllers\CategoryController;
 use App\Controllers\EcopointController;
 use App\Controllers\HistoryController;
 use App\Controllers\ScheduleController;
+use App\Core\HttpException;
 use App\Core\Response;
 use App\Core\Router;
+use App\Models\CategoryModel;
+use App\Models\EcopointModel;
 use App\Models\ScheduleModel;
+use App\Services\PhotoUploadService;
+use App\Services\ScheduleService;
+use App\Validators\ScheduleValidator;
 
-// Avisos do PHP no meio da resposta quebram o JSON: vão só para o log.
 ini_set('display_errors', '0');
 error_reporting(E_ALL);
+date_default_timezone_set('America/Sao_Paulo');
 
 require_once __DIR__ . '/../src/Core/autoload.php';
 
-// ---------------------------------------------------------------
-// Headers comuns (CORS liberado para o front-end consumir a API)
-// ---------------------------------------------------------------
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type');
+header('Access-Control-Allow-Headers: Content-Type, Accept');
+header('Access-Control-Max-Age: 86400');
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
-    http_response_code(204); // preflight do navegador
+    http_response_code(204);
     exit;
 }
 
-// ---------------------------------------------------------------
-// Qualquer erro não tratado vira JSON 500, sem expor detalhes.
-// ---------------------------------------------------------------
 set_exception_handler(function (Throwable $e): void {
+    if ($e instanceof HttpException) {
+        Response::error($e->status(), $e->getMessage(), $e->details());
+    }
+
     error_log('[EcoSP API] ' . $e::class . ': ' . $e->getMessage() . ' em ' . $e->getFile() . ':' . $e->getLine());
     Response::serverError();
 });
 
-// ---------------------------------------------------------------
-// Conexão (config/conexao.php define $conn como PDO)
-// ---------------------------------------------------------------
 require_once __DIR__ . '/../config/conexao.php';
 
-/**
- * Cria o controller da rota. Enquanto a classe não existir no projeto,
- * a rota responde 501 em vez de quebrar a API inteira.
- */
-function makeController(string $class, mixed ...$dependencies): object
-{
-    if (!class_exists($class)) {
-        Response::error(501, 'Rota ainda não implementada.');
-    }
+$categoryModel = new CategoryModel($conn);
+$ecopointModel = new EcopointModel($conn);
+$scheduleModel = new ScheduleModel($conn);
 
-    return new $class(...$dependencies);
-}
-
-// ---------------------------------------------------------------
-// Rotas
-// ---------------------------------------------------------------
-// Caminho base calculado sozinho: funciona em qualquer pasta (XXX_modulo_c/api).
 $basePath = str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/api/index.php'));
-$router   = new Router($basePath);
+$router = new Router($basePath);
 
-// Teste rápido: GET /api/ -> confirma que o roteamento está funcionando
 $router->get('/', function (): void {
     Response::ok(['name' => 'EcoSP Core API', 'status' => 'online']);
 });
 
-// Listar categorias e pontuação por quilo
-$router->get('/categories', function () use ($conn): void {
-    makeController(CategoryController::class, $conn)->index();
+$router->get('/categories', function () use ($categoryModel): void {
+    (new CategoryController($categoryModel))->index();
 });
 
-// Listar ecopontos (filtros opcionais: ?category_id= & ?neighborhood=)
-$router->get('/ecopoints', function () use ($conn): void {
-    makeController(EcopointController::class, $conn)->index();
+$router->get('/ecopoints', function () use ($ecopointModel): void {
+    (new EcopointController($ecopointModel))->index();
 });
 
-// Criar agendamento (valida, calcula EcoPoints, gera protocolo)
-$router->post('/schedules', function () use ($conn): void {
-    makeController(ScheduleController::class, $conn)->store();
+$scheduleController = function () use ($scheduleModel, $ecopointModel, $categoryModel): ScheduleController {
+    return new ScheduleController(
+        new ScheduleService($scheduleModel, $ecopointModel, $categoryModel, new ScheduleValidator()),
+        $scheduleModel,
+        new PhotoUploadService(dirname(__DIR__) . '/uploads')
+    );
+};
+
+$router->post('/schedules', function () use ($scheduleController): void {
+    $scheduleController()->store();
 });
 
-// Upload da foto do resíduo (multipart/form-data: protocol + photo)
-$router->post('/schedules/upload-photo', function () use ($conn): void {
-    makeController(ScheduleController::class, $conn)->uploadPhoto();
+$router->post('/schedules/upload-photo', function () use ($scheduleController): void {
+    $scheduleController()->uploadPhoto();
 });
 
-// Histórico, total de pontos e quilos de um cidadão
-$router->get('/schedules/citizen/{email}', function (array $params) use ($conn): void {
-    if (!class_exists(ScheduleModel::class)) {
-        Response::error(501, 'Rota ainda não implementada.');
-    }
-
-    makeController(HistoryController::class, new ScheduleModel($conn))->show($params['email']);
+$router->get('/schedules/citizen/{email}', function (array $params) use ($scheduleModel): void {
+    (new HistoryController($scheduleModel))->show($params['email']);
 });
 
 $router->dispatch($_SERVER['REQUEST_METHOD'] ?? 'GET', $_SERVER['REQUEST_URI'] ?? '/');

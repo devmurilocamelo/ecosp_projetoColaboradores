@@ -1,29 +1,32 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Controllers;
 
+use App\Core\Response;
 use App\Models\ScheduleModel;
 
 class HistoryController
 {
-    private ScheduleModel $model;
+    private const STATUS_CANCELLED = 'Cancelado';
 
-    public function __construct(ScheduleModel $model)
+    public function __construct(private ScheduleModel $model)
     {
-        $this->model = $model;
     }
 
     public function show(string $email): void
     {
-        $email = rawurldecode($email);
+        $email = mb_strtolower(trim($email));
+
+        if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            Response::unprocessable(['email' => 'E-mail em formato inválido.']);
+        }
 
         $rows = $this->model->findByCitizenEmail($email);
 
-        if (empty($rows)) {
-            $this->json(404, [
-                'message' => 'Nenhum agendamento encontrado para o e-mail informado.'
-            ]);
-            return;
+        if ($rows === []) {
+            Response::notFound('Nenhum agendamento encontrado para o e-mail informado.');
         }
 
         $totalPoints = 0;
@@ -31,25 +34,26 @@ class HistoryController
         $history = [];
 
         foreach ($rows as $row) {
-            $points = (int) $row['ecopoints_earned'];
-            $weight = (float) $row['weight_kg'];
-
-            $totalPoints += $points;
-            $totalWeight += $weight;
+            if ($row['status'] !== self::STATUS_CANCELLED) {
+                $totalPoints += $row['ecopoints_earned'];
+                $totalWeight += $row['weight_kg'];
+            }
 
             $history[] = [
                 'protocol'         => $row['protocol'],
+                'ecopoint_id'      => $row['ecopoint_id'],
                 'ecopoint_name'    => $row['ecopoint_name'],
+                'category_id'      => $row['category_id'],
                 'category_name'    => $row['category_name'],
-                'weight_kg'        => $weight,
-                'ecopoints_earned' => $points,
+                'weight_kg'        => $row['weight_kg'],
+                'ecopoints_earned' => $row['ecopoints_earned'],
                 'scheduled_date'   => $row['scheduled_date'],
                 'status'           => $row['status'],
                 'photo_path'       => $row['photo_path'],
             ];
         }
 
-        $this->json(200, [
+        Response::ok([
             'citizen_email'            => $email,
             'citizen_name'             => $rows[0]['citizen_name'],
             'total_ecopoints'          => $totalPoints,
@@ -57,12 +61,5 @@ class HistoryController
             'schedules_count'          => count($rows),
             'history'                  => $history,
         ]);
-    }
-
-    private function json(int $status, array $data): void
-    {
-        http_response_code($status);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode($data, JSON_PRESERVE_ZERO_FRACTION | JSON_UNESCAPED_UNICODE);
     }
 }

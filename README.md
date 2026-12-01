@@ -1,139 +1,200 @@
 # EcoSP Core API — Módulo C
 
-API RESTful para gerenciamento de categorias de resíduos, ecopontos, agendamentos de descarte, fotos e histórico de EcoPoints.
+API REST em PHP + MySQL para categorias de resíduos, ecopontos, agendamentos de descarte, fotos e histórico de EcoPoints.
 
-## Tecnologias
+## Requisitos
 
-- PHP 8.1 ou superior
-- MySQL 8.0 ou superior
-- PDO para conexão e consultas ao banco
-- Servidor Apache (por exemplo, XAMPP)
+- PHP 8.1+ com as extensões `pdo_mysql`, `mbstring` e `fileinfo` (padrão no XAMPP)
+- MySQL 8+ ou MariaDB 10.4+
+- Apache com `mod_rewrite` e `AllowOverride All` (padrão no XAMPP)
 
-## Banco de dados
+## Instalação
 
-O banco utilizado obrigatoriamente é `ecosp_db`.
+1. Copie o projeto para a pasta pública do Apache com o nome exigido, por exemplo `C:\xampp\htdocs\XXX_modulo_c`.
+2. Importe o banco: no phpMyAdmin, importe `database/schema_inicial.sql`, ou pelo terminal:
+   ```bash
+   mysql -u root -p --default-character-set=utf8mb4 < database/schema_inicial.sql
+   ```
+3. Opcional, para simular a banca: importe também `database/seed_teste_avaliador.sql`.
+4. Confira usuário e senha do MySQL em `config/conexao.php`.
+5. A pasta `uploads/` precisa ter permissão de escrita para o Apache.
+6. Teste: `GET http://localhost/XXX_modulo_c/api/` deve responder `{"name":"EcoSP Core API","status":"online"}`.
 
-### Como criar e popular o banco
+Na prova, a URL base é `http://IP_DO_SERVIDOR/XXX_modulo_c/api/`. O roteador detecta a pasta sozinho; não é preciso alterar código.
 
-1. Inicie o MySQL no XAMPP.
-2. Abra o phpMyAdmin (`http://localhost/phpmyadmin`) ou um cliente MySQL.
-3. Importe o arquivo `schema_inicial.sql`.
+## Estrutura
 
-Alternativamente, pelo terminal:
-
-```bash
-mysql -u root -p < schema_inicial.sql
+```text
+api/
+  index.php              ponto de entrada único: CORS, erros, rotas
+  .htaccess              envia toda URL de api/ para o index.php
+config/
+  conexao.php            conexão PDO ($conn)
+database/
+  schema_inicial.sql     criação do banco ecosp_db e dados iniciais
+  seed_teste_avaliador.sql
+src/
+  Core/                  Router, Request, Response, HttpException, autoload
+  Controllers/           Category, Ecopoint, Schedule, History
+  Models/                Category, Ecopoint, Schedule (todas as queries)
+  Services/              ScheduleService (regras), PhotoUploadService
+  Validators/            ScheduleValidator
+uploads/
+  .htaccess              bloqueia execução de scripts na pasta
 ```
 
-O script cria o banco `ecosp_db`, as tabelas e alguns registros demonstrativos.
+Toda classe em `src/` usa `namespace App\<Pasta>` e o arquivo tem o mesmo nome da classe.
 
-## Estrutura das tabelas
+## Integração com o front-end
 
-- `categories`: categorias de resíduos e pontos por quilo.
-- `ecopoints`: dados dos postos de coleta.
-- `ecopoint_categories`: categorias aceitas por cada ecoponto (relacionamento N:N).
-- `schedules`: agendamentos, protocolo, peso, pontos, status e caminho da foto.
+- Todas as respostas são JSON em UTF-8 (`Content-Type: application/json; charset=utf-8`).
+- CORS liberado para qualquer origem (`GET`, `POST`, `OPTIONS`); o front pode rodar em outra porta, como Vite ou Live Server.
+- Números chegam como número (`points_per_kg`, `weight_kg`, `latitude`...), não como texto.
+- Datas no formato `AAAA-MM-DD`.
+- `POST /api/schedules` aceita JSON (`Content-Type: application/json`) ou formulário.
+- A foto fica acessível em `URL_DO_PROJETO/` + `photo_path`, por exemplo `http://localhost/XXX_modulo_c/uploads/foto_residuo.png`.
 
-Os ecopontos inseridos no SQL são exemplos demonstrativos. Substitua-os pelos dados oficiais fornecidos para a avaliação, se houver.
+### Formato dos erros
 
-## Configuração da conexão PDO
+```json
+{ "error": "Dados inválidos.", "details": { "weight_kg": "Deve ser maior que zero." } }
+```
 
-Crie um arquivo de conexão (por exemplo, `config/database.php`) e ajuste usuário e senha conforme seu MySQL:
+`details` aparece só no 422 e traz uma mensagem por campo, pronta para exibir ao lado do input.
 
-```php
-<?php
-$host = 'localhost';
-$dbname = 'ecosp_db';
-$user = 'root';
-$password = '';
+| Status | Quando |
+| --- | --- |
+| 200 | Sucesso |
+| 201 | Agendamento criado |
+| 400 | JSON malformado ou falha no envio do arquivo |
+| 404 | Rota, protocolo ou histórico não encontrado |
+| 405 | Método errado na rota (header `Allow` indica o certo) |
+| 413 | Foto maior que 5 MB |
+| 422 | Validação: campo faltando, formato inválido, regra de negócio |
+| 500 | Erro interno (detalhe só no log do servidor) |
 
-try {
-    $pdo = new PDO(
-        "mysql:host={$host};dbname={$dbname};charset=utf8mb4",
-        $user,
-        $password,
-        [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-            PDO::ATTR_EMULATE_PREPARES => false
-        ]
-    );
-} catch (PDOException $e) {
-    http_response_code(500);
-    exit('Erro ao conectar ao banco de dados.');
+## Rotas
+
+### GET /api/categories
+
+Lista as categorias e a pontuação por quilo.
+
+```json
+[
+  { "id": 1, "name": "Plásticos e Garrafas PET", "slug": "plasticos", "description": "Polímeros, recipientes e garrafas limpas e secas.", "points_per_kg": 15, "icon_name": "plastic" }
+]
+```
+
+### GET /api/ecopoints
+
+Filtros opcionais: `category_id` (ecopontos que aceitam a categoria) e `neighborhood` (busca parcial, sem diferenciar maiúsculas). Podem ser combinados. Sem resultado, responde `[]`.
+
+```http
+GET /api/ecopoints?category_id=5&neighborhood=Pinheiros
+```
+
+```json
+[
+  {
+    "id": 1, "name": "Ecoponto Pinheiros - Marginal", "address": "Praça Victor Civita, 100",
+    "neighborhood": "Pinheiros", "latitude": -23.561414, "longitude": -46.697582,
+    "operating_hours": "08:00 - 18:00", "contact_phone": "(11) 3031-1001",
+    "accepted_categories": [ { "id": 5, "name": "Eletrônicos e Baterias", "slug": "eletronicos", "description": "...", "points_per_kg": 50, "icon_name": "cpu" } ]
+  }
+]
+```
+
+### POST /api/schedules
+
+```json
+{
+  "citizen_name": "Ana Souza",
+  "citizen_email": "ana@email.com",
+  "ecopoint_id": 3,
+  "category_id": 5,
+  "weight_kg": 2.35,
+  "scheduled_date": "2026-12-10"
 }
 ```
 
-Não publique credenciais reais no repositório.
+Regras:
 
-## Rotas exigidas na atividade
+- Todos os campos são obrigatórios.
+- O e-mail precisa ter formato válido; ele é salvo em minúsculas.
+- `weight_kg` deve ser maior que zero; aceita `2.35` ou `"2,35"`.
+- `scheduled_date` não pode ser anterior a hoje (horário de Brasília).
+- O ecoponto precisa aceitar a categoria.
+- Pontos = `round(weight_kg * points_per_kg)`.
+- O protocolo é único, no formato `ECO-2026-XXXXX`, e o status inicial é `Pendente`.
 
-| Método | Rota | Função |
-|---|---|---|
-| GET | `/api/categories` | Listar categorias e pontuação por quilo |
-| GET | `/api/ecopoints` | Listar ecopontos; aceitar filtros `category_id` e `neighborhood` |
-| POST | `/api/schedules` | Validar e criar agendamento, calcular EcoPoints e gerar protocolo |
-| POST | `/api/schedules/upload-photo` | Receber foto via `multipart/form-data` e vincular ao protocolo |
-| GET | `/api/schedules/citizen/{email}` | Consultar histórico, total de pontos e quilos reciclados |
+Resposta `201`:
 
-## Regras importantes da atividade
-
-- Todos os campos do agendamento são obrigatórios.
-- Validar o formato do e-mail.
-- `weight_kg` deve ser maior que zero; caso contrário, responder com HTTP 422.
-- `scheduled_date` não pode ser anterior à data atual.
-- O ecoponto deve aceitar a categoria escolhida.
-- Calcular os pontos com `round(weight_kg * points_per_kg)`.
-- Gerar protocolo único no formato `ECO-2026-XXXXX`.
-- Salvar o novo agendamento com status `Pendente`.
-- No upload, procurar o agendamento pelo protocolo; se não existir, responder 404.
-- Salvar a imagem em `uploads/`, preservando o nome original, e atualizar `photo_path`.
-- Se o cidadão não tiver histórico, responder 404.
-
-## Pasta de uploads
-
-Na raiz do projeto, crie a pasta `uploads/` e conceda ao servidor permissão de escrita nela.
-
-Exemplo de caminho salvo no banco:
-
-```text
-uploads/foto_residuo.png
+```json
+{
+  "id": 4, "protocol": "ECO-2026-48213", "citizen_name": "Ana Souza", "citizen_email": "ana@email.com",
+  "ecopoint_id": 3, "ecopoint_name": "Ecoponto Santana - Cruzeiro", "category_id": 5,
+  "category_name": "Eletrônicos e Baterias", "weight_kg": 2.35, "ecopoints_earned": 118,
+  "scheduled_date": "2026-12-10", "status": "Pendente", "photo_path": null, "created_at": "2026-12-01 08:30:00"
+}
 ```
 
-## Exemplo de organização do projeto
+### POST /api/schedules/upload-photo
 
-```text
-ecosp-api/
-├── config/
-│   └── database.php
-├── controllers/
-├── models/
-├── routes/
-├── uploads/
-├── schema_inicial.sql
-├── README.md
-└── index.php
+`multipart/form-data` com os campos `protocol` e `photo`.
+
+```js
+const form = new FormData();
+form.append('protocol', 'ECO-2026-48213');
+form.append('photo', input.files[0]);
+await fetch(`${API}/schedules/upload-photo`, { method: 'POST', body: form });
 ```
 
-A organização acima é uma sugestão; mantenha o caminho de publicação exigido pelos avaliadores.
+- Aceita JPG, PNG ou WEBP de até 5 MB; o tipo real do arquivo é verificado, não só a extensão.
+- O nome original é preservado em `uploads/`. Se já existir um arquivo com o mesmo nome, recebe sufixo (`foto-2.png`).
+- Um novo envio para o mesmo protocolo substitui a foto anterior.
+- Protocolo inexistente → `404`.
+- Resposta `200`: o agendamento atualizado, no mesmo formato do `POST /api/schedules`, com `photo_path` preenchido.
 
-## Execução
+### GET /api/schedules/citizen/{email}
 
-1. Coloque o projeto na pasta pública do Apache.
-2. Inicie Apache e MySQL.
-3. Importe `schema_inicial.sql`.
-4. Configure as credenciais em seu arquivo PDO.
-5. Crie a pasta `uploads/` com permissão de escrita.
-6. Inicie e teste as rotas com Postman, Insomnia ou `curl`.
-
-A prova exige que a API seja acessível no caminho:
-
-```text
-http://IP_DO_SERVIDOR/XXX_modulo_c/api/
+```json
+{
+  "citizen_email": "carlos@email.com",
+  "citizen_name": "Carlos Silva",
+  "total_ecopoints": 160,
+  "total_weight_recycled_kg": 6.0,
+  "schedules_count": 2,
+  "history": [
+    { "protocol": "ECO-2026-10002", "ecopoint_id": 1, "ecopoint_name": "Ecoponto Pinheiros - Marginal", "category_id": 5, "category_name": "Eletrônicos e Baterias", "weight_kg": 2.0, "ecopoints_earned": 100, "scheduled_date": "2026-10-18", "status": "Concluido", "photo_path": null }
+  ]
+}
 ```
 
-Substitua `IP_DO_SERVIDOR` pelo IP informado pelos avaliadores e `XXX` pelo CFP da unidade.
+- Histórico do mais recente para o mais antigo.
+- Agendamentos `Cancelado` aparecem no histórico, mas não entram em `total_ecopoints` nem em `total_weight_recycled_kg`.
+- Sem histórico → `404`; e-mail inválido → `422`.
 
-## Observação
+## Exemplo de uso no front
 
-Este `schema_inicial.sql` é uma implementação inicial elaborada a partir dos requisitos descritos no enunciado da prova. Ele não é o arquivo SQL oficial de apoio, que não foi disponibilizado nesta conversa. Se a organização fornecer o `schema_inicial.sql` original, utilize-o como referência principal e ajuste o código à estrutura real dele.
+```js
+const API = 'http://localhost/XXX_modulo_c/api';
+
+async function api(path, options = {}) {
+  const res = await fetch(`${API}${path}`, options);
+  const data = await res.json();
+  if (!res.ok) throw { status: res.status, ...data };
+  return data;
+}
+
+const categorias = await api('/categories');
+
+try {
+  const agendamento = await api('/schedules', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(formulario),
+  });
+} catch (erro) {
+  if (erro.status === 422) mostrarErrosNosCampos(erro.details);
+}
+```
