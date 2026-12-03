@@ -16,11 +16,69 @@ API REST em PHP + MySQL para categorias de resíduos, ecopontos, agendamentos de
    mysql -u root -p --default-character-set=utf8mb4 < database/schema_inicial.sql
    ```
 3. Opcional, para simular a banca: importe também `database/seed_teste_avaliador.sql`.
-4. Confira usuário e senha do MySQL em `config/conexao.php`.
+4. A conexão usa `localhost`, `root`, senha vazia e o banco `ecosp_db`, o padrão do XAMPP. Para mudar, defina as variáveis de ambiente da seção [Deploy no Render](#deploy-no-render-docker) ou altere os valores padrão em `config/conexao.php`.
 5. A pasta `uploads/` precisa ter permissão de escrita para o Apache.
 6. Teste: `GET http://localhost/XXX_modulo_c/api/` deve responder `{"name":"EcoSP Core API","status":"online"}`.
 
 Na prova, a URL base é `http://IP_DO_SERVIDOR/XXX_modulo_c/api/`. O roteador detecta a pasta sozinho; não é preciso alterar código.
+
+## Deploy no Render (Docker)
+
+O `Dockerfile` sobe a API com PHP 8.3 + Apache, escutando na porta da variável `PORT` que o Render define.
+
+### 1. Banco MySQL
+
+O Render não oferece MySQL gerenciado, então o banco fica fora dele. Opções:
+
+- **TiDB Cloud Starter** (gratuito, compatível com MySQL): usa porta `4000` e exige SSL com certificado público; basta `DB_SSL=true`.
+- **Aiven for MySQL** (plano gratuito): exige SSL com o certificado da própria Aiven. Baixe o `ca.pem`, adicione no Render como *Secret File* com o nome `ca.pem` e defina `DB_SSL_CA=/etc/secrets/ca.pem`.
+- **MySQL como Private Service no próprio Render**: plano pago com disco persistente. Na mesma rede interna não precisa de SSL (`DB_SSL=false`).
+
+Depois de criar o banco, importe `database/schema_inicial.sql` nele (por MySQL Workbench, DBeaver ou pelo terminal). O script cria o banco `ecosp_db`.
+
+```bash
+mysql -h HOST -P PORTA -u USUARIO -p --ssl-mode=REQUIRED --default-character-set=utf8mb4 < database/schema_inicial.sql
+```
+
+### 2. Web Service
+
+1. No Render, crie um **New > Web Service**, escolha este repositório e o branch `main`.
+2. Em **Language**, selecione **Docker**. Em **Instance Type**, selecione **Free**.
+3. Em **Environment Variables**, cadastre:
+
+| Variável | Exemplo | Padrão |
+|---|---|---|
+| `DB_HOST` | `gateway01.us-east-1.prod.aws.tidbcloud.com` | `localhost` |
+| `DB_PORT` | `4000` | `3306` |
+| `DB_NAME` | `ecosp_db` | `ecosp_db` |
+| `DB_USER` | `xxxxxxxx.root` | `root` |
+| `DB_PASS` | senha do banco | vazio |
+| `DB_SSL` | `true` | `false` |
+| `DB_SSL_CA` | `/etc/secrets/ca.pem` | certificados do sistema |
+| `DB_SSL_VERIFY` | `true` | `true` |
+
+4. Clique em **Create Web Service**. Quando o deploy terminar, teste `https://NOME-DO-SERVICO.onrender.com/api/`.
+
+Também dá para criar tudo por **New > Blueprint**: o Render lê o `render.yaml` e pede os valores das variáveis.
+
+### 3. No front-end
+
+A URL base passa a ser `https://NOME-DO-SERVICO.onrender.com/api`, e as fotos ficam em `https://NOME-DO-SERVICO.onrender.com/` + `photo_path`.
+
+### Limitações do plano gratuito
+
+- O serviço hiberna após 15 minutos sem acesso; a primeira requisição depois disso pode levar cerca de um minuto.
+- O disco do container é apagado a cada deploy ou reinício, então as fotos enviadas se perdem. Para mantê-las, adicione um *Persistent Disk* (plano pago) montado em `/var/www/html/uploads`.
+- Se a conexão falhar, a API responde `{"error":"Não foi possível conectar ao banco de dados."}` e o motivo aparece na aba **Logs** do Render, na linha `[EcoSP API] Falha na conexão`.
+
+### Testar a imagem localmente
+
+```bash
+docker build -t ecosp-api .
+docker run --rm -p 8080:80 -e DB_HOST=host.docker.internal -e DB_USER=root ecosp-api
+```
+
+A API fica em `http://localhost:8080/api/`.
 
 ## Estrutura
 
@@ -41,6 +99,11 @@ src/
   Validators/            ScheduleValidator
 uploads/
   .htaccess              bloqueia execução de scripts na pasta
+docker/
+  apache.conf            VirtualHost usado no container
+  php.ini                limites de upload e fuso horário
+Dockerfile               imagem PHP 8.3 + Apache para o Render
+render.yaml              Blueprint do Render
 ```
 
 Toda classe em `src/` usa `namespace App\<Pasta>` e o arquivo tem o mesmo nome da classe.

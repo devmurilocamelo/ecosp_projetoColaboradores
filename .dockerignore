@@ -1,0 +1,14 @@
+.git
+.gitignore
+.dockerignore
+.vscode
+.idea
+.env
+Dockerfile
+render.yaml
+README.md
+database
+docs
+uploads/*
+!uploads/.gitkeep
+!uploads/.htaccess
