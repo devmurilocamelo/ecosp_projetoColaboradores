@@ -6,11 +6,11 @@ $lerAmbiente = static function (string $chave, string $padrao = ''): string {
     return ($valor === false || $valor === '') ? $padrao : $valor;
 };
 
-$host    = $lerAmbiente('DB_HOST', 'sql205.infinityfree.com');
+$host    = $lerAmbiente('DB_HOST', 'bs479eq16hqzyoeoaq1r-mysql.services.clever-cloud.com');
 $porta   = $lerAmbiente('DB_PORT', '3306');
-$usuario = $lerAmbiente('DB_USER', 'if0_43611761');
-$senha   = $lerAmbiente('DB_PASS', 'Murilo364');
-$banco   = $lerAmbiente('DB_NAME', 'if0_43611761_ecosp');
+$usuario = $lerAmbiente('DB_USER', 'u9lr6wunvl5iblga');
+$senha   = $lerAmbiente('DB_PASS', '2hgeU5jA18i4HSi1Eoyz');
+$banco   = $lerAmbiente('DB_NAME', 'bs479eq16hqzyoeoaq1r');
 
 $opcoes = [
     PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
