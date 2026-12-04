@@ -6,11 +6,11 @@ $lerAmbiente = static function (string $chave, string $padrao = ''): string {
     return ($valor === false || $valor === '') ? $padrao : $valor;
 };
 
-$host    = $lerAmbiente('DB_HOST', 'localhost');
+$host    = $lerAmbiente('DB_HOST', 'sql205.infinityfree.com');
 $porta   = $lerAmbiente('DB_PORT', '3306');
-$usuario = $lerAmbiente('DB_USER', 'root');
-$senha   = $lerAmbiente('DB_PASS');
-$banco   = $lerAmbiente('DB_NAME', 'ecosp_db');
+$usuario = $lerAmbiente('DB_USER', 'if0_43611761');
+$senha   = $lerAmbiente('DB_PASS', 'Murilo364');
+$banco   = $lerAmbiente('DB_NAME', 'if0_43611761_ecosp');
 
 $opcoes = [
     PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
