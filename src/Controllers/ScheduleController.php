@@ -28,7 +28,7 @@ class ScheduleController
     public function uploadPhoto(): void
     {
         if (Request::exceedsPostLimit()) {
-            throw new HttpException(413, 'A imagem deve possuir até 5 MB.');
+            throw new HttpException(413, 'A foto excede o tamanho máximo permitido pelo servidor.');
         }
 
         $protocol = is_string($_POST['protocol'] ?? null) ? trim($_POST['protocol']) : '';
@@ -52,13 +52,7 @@ class ScheduleController
         }
 
         $photoPath = $this->uploads->store($photo);
-
-        try {
-            $this->schedules->updatePhotoPath($protocol, $photoPath);
-        } catch (\Throwable $e) {
-            $this->uploads->delete($photoPath);
-            throw $e;
-        }
+        $this->schedules->updatePhotoPath($protocol, $photoPath);
 
         if ($schedule['photo_path'] !== null && $schedule['photo_path'] !== $photoPath) {
             $this->uploads->delete($schedule['photo_path']);

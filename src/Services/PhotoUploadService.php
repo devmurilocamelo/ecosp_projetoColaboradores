@@ -12,7 +12,7 @@ final class PhotoUploadService
 {
     private const MAX_BYTES = 5 * 1024 * 1024;
 
-    private const MAX_DECODE_PIXELS = 24_000_000;
+    private const MAX_DECODE_PIXELS = 16_000_000;
 
     private const ALLOWED = [
         'image/jpeg' => ['jpg', 'jpeg'],
@@ -233,7 +233,7 @@ final class PhotoUploadService
 
     private function availableName(string $stem, string $extension): string
     {
-        $stem = preg_replace('/[^A-Za-z0-9_-]+/', '_', $stem) ?? '';
+        $stem = preg_replace('/[^A-Za-z0-9._-]+/', '_', $stem) ?? '';
         $stem = trim(mb_substr($stem, 0, 100), '._-');
 
         if ($stem === '') {
