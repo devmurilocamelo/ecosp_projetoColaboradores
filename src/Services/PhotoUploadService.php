@@ -29,7 +29,6 @@ final class PhotoUploadService
     {
         $this->assertUploaded($file);
 
-        // 1. Verifica o MIME type real do conteúdo do arquivo
         $mime = (new finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']);
 
         if (!isset(self::ALLOWED[$mime])) {
@@ -38,7 +37,6 @@ final class PhotoUploadService
             ]);
         }
 
-        // 2. Verifica se a extensão enviada condiz com o MIME type real
         $originalName = basename(str_replace('\\', '/', (string) $file['name']));
         $extension = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
 
@@ -48,7 +46,6 @@ final class PhotoUploadService
             ]);
         }
 
-        // 3. Garante que o arquivo é uma imagem íntegra e possui dimensões válidas
         $imageInfo = @getimagesize($file['tmp_name']);
         if ($imageInfo === false || ($imageInfo[0] ?? 0) < 1 || ($imageInfo[1] ?? 0) < 1) {
             throw HttpException::unprocessable([
@@ -56,7 +53,6 @@ final class PhotoUploadService
             ]);
         }
 
-        // 4. Cria a pasta de destino caso não exista no servidor (ex: Render)
         if (!is_dir($this->uploadDir) && !@mkdir($this->uploadDir, 0755, true) && !is_dir($this->uploadDir)) {
             throw new RuntimeException('Não foi possível criar a pasta de uploads: ' . $this->uploadDir);
         }
@@ -65,7 +61,6 @@ final class PhotoUploadService
             throw new RuntimeException('Pasta de uploads sem permissão de escrita: ' . $this->uploadDir);
         }
 
-        // 5. Gera nome seguro e move o arquivo
         $fileName = $this->availableName(pathinfo($originalName, PATHINFO_FILENAME), $extension);
 
         if (!move_uploaded_file($file['tmp_name'], $this->uploadDir . '/' . $fileName)) {
@@ -97,9 +92,7 @@ final class PhotoUploadService
         }
 
         if ($file['error'] === UPLOAD_ERR_INI_SIZE || $file['error'] === UPLOAD_ERR_FORM_SIZE) {
-            throw HttpException::unprocessable([
-                'photo' => 'A imagem deve possuir até 5 MB.',
-            ]);
+            throw new HttpException(413, 'A imagem deve possuir até 5 MB.');
         }
 
         if ($file['error'] === UPLOAD_ERR_NO_FILE) {
@@ -109,9 +102,7 @@ final class PhotoUploadService
         }
 
         if ($file['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name'])) {
-            throw HttpException::unprocessable([
-                'photo' => 'Falha no envio da foto. Tente novamente.',
-            ]);
+            throw new HttpException(400, 'Falha no envio da foto. Tente novamente.');
         }
 
         if (($file['size'] ?? 0) <= 0) {
@@ -121,9 +112,7 @@ final class PhotoUploadService
         }
 
         if ($file['size'] > self::MAX_BYTES) {
-            throw HttpException::unprocessable([
-                'photo' => 'A imagem deve possuir até 5 MB.',
-            ]);
+            throw new HttpException(413, 'A imagem deve possuir até 5 MB.');
         }
     }
 
@@ -147,5 +136,3 @@ final class PhotoUploadService
         return $name;
     }
 }
-
-?>
