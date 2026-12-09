@@ -213,6 +213,7 @@ await fetch(`${API}/schedules/upload-photo`, { method: 'POST', body: form });
 ```
 
 - Aceita JPG, PNG ou WEBP de até 5 MB; o tipo real do arquivo é verificado, não só a extensão.
+- Arquivo vazio, corrompido ou incompleto (envio interrompido) → `422` com a mensagem em `details.photo`.
 - O nome original é preservado em `uploads/`. Se já existir um arquivo com o mesmo nome, recebe sufixo (`foto-2.png`).
 - Um novo envio para o mesmo protocolo substitui a foto anterior.
 - Protocolo inexistente → `404`.
